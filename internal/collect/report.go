@@ -5,14 +5,17 @@ import "time"
 // Report is the full picture of what a server is running. Fields that could not
 // be determined are omitted rather than guessed.
 type Report struct {
-	GeneratedAt   time.Time  `json:"generated_at"`
-	Host          Host       `json:"host"`
-	Resources     Resources  `json:"resources"`
-	Runtimes      Runtimes   `json:"runtimes"`
-	Projects      []Project  `json:"projects"`
-	Databases     []Database `json:"databases"`
-	DatabaseUsers []DBUser   `json:"database_users"`
-	UnusedPools   []PoolRef  `json:"unused_php_pools"`
+	GeneratedAt   time.Time    `json:"generated_at"`
+	Host          Host         `json:"host"`
+	Resources     Resources    `json:"resources"`
+	Runtimes      Runtimes     `json:"runtimes"`
+	Projects      []Project    `json:"projects"`
+	Databases     []Database   `json:"databases"`
+	DatabaseUsers []DBUser     `json:"database_users"`
+	UnusedPools   []PoolRef    `json:"unused_php_pools"`
+	Users         []SystemUser `json:"users"`
+	SSH           *SSHPolicy   `json:"ssh"`
+	Updates       *Updates     `json:"updates"`
 }
 
 type Host struct {
@@ -153,4 +156,61 @@ type Git struct {
 	CommittedAt string `json:"committed_at,omitempty"`
 	Subject     string `json:"subject,omitempty"`
 	Dirty       bool   `json:"dirty"`
+}
+
+// SystemUser describes a login account. Password is a state word, never a hash,
+// and SSH keys are reduced to fingerprints.
+type SystemUser struct {
+	Name          string   `json:"name"`
+	UID           int      `json:"uid"`
+	GID           int      `json:"gid"`
+	Comment       string   `json:"comment,omitempty"`
+	Home          string   `json:"home"`
+	Shell         string   `json:"shell"`
+	Groups        []string `json:"groups"`
+	Sudo          bool     `json:"sudo"`
+	CanLogin      bool     `json:"can_login"`
+	System        bool     `json:"system"`
+	Password      string   `json:"password"`
+	SSHKeys       []SSHKey `json:"ssh_keys"`
+	LastLogin     string   `json:"last_login,omitempty"`
+	LastLoginFrom string   `json:"last_login_from,omitempty"`
+	LastLoginVia  string   `json:"last_login_via,omitempty"`
+}
+
+type SSHKey struct {
+	Type        string `json:"type,omitempty"`
+	Bits        int    `json:"bits,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	Comment     string `json:"comment,omitempty"`
+}
+
+type SSHPolicy struct {
+	Ports           []string `json:"ports"`
+	PermitRootLogin string   `json:"permit_root_login"`
+	PasswordAuth    bool     `json:"password_authentication"`
+	PubkeyAuth      bool     `json:"pubkey_authentication"`
+	EmptyPasswords  bool     `json:"permit_empty_passwords"`
+	AllowUsers      []string `json:"allow_users"`
+	AllowGroups     []string `json:"allow_groups"`
+}
+
+type Updates struct {
+	Count          int             `json:"count"`
+	SecurityCount  int             `json:"security_count"`
+	Packages       []PackageUpdate `json:"packages"`
+	WouldRemove    []string        `json:"would_remove"`
+	HeldBack       bool            `json:"held_back"`
+	RebootRequired bool            `json:"reboot_required"`
+	RebootReasons  []string        `json:"reboot_reasons"`
+	Unattended     bool            `json:"unattended_upgrades"`
+	LastChecked    string          `json:"last_checked,omitempty"`
+}
+
+type PackageUpdate struct {
+	Name     string `json:"name"`
+	Current  string `json:"current"`
+	Latest   string `json:"latest"`
+	Origin   string `json:"origin,omitempty"`
+	Security bool   `json:"security"`
 }

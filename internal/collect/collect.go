@@ -55,6 +55,9 @@ func Run(ctx context.Context) Report {
 	report.DatabaseUsers = mysqlUsers(ctx)
 	report.UnusedPools = unusedPools(pools, report.Projects)
 	report.Runtimes = runtimeVersions(ctx, pools)
+	report.Users = systemUsers(ctx)
+	report.SSH = sshPolicy(ctx)
+	report.Updates = updateStatus(ctx)
 
 	return report
 }

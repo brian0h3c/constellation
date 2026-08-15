@@ -10,15 +10,36 @@ Restart=on-failure
 RestartSec=10s
 
 # Reading pool config, systemd state and database metadata needs privileges,
-# but nothing here ever writes. ProtectSystem=full rather than strict because
-# `nginx -T` opens its pid file under /run, which strict makes read-only.
+# but by default nothing here ever writes. ProtectSystem=full rather than
+# strict because `nginx -T` opens its pid file under /run, which strict makes
+# read-only.
 ProtectSystem=full
 ProtectHome=read-only
 NoNewPrivileges=true
 
-# Uncomment to require basic auth when the port is reachable from elsewhere.
+# Basic auth. Required by --allow unless the listener is loopback only, in
+# which case whatever proxies the port is expected to authenticate instead.
 # Environment=CONSTELLATION_USERNAME=admin
 # Environment=CONSTELLATION_PASSWORD=change-me
+
+# Capabilities beyond the read-only inventory. Off unless named here.
+#   data     read rows out of databases
+#   files    read the contents of files
+#   updates  install package updates
+# Environment=CONSTELLATION_ALLOW=data,files
+
+# --- Installing updates needs more than the settings above ---------------
+#
+# apt rewrites /usr and /etc, so ProtectSystem=full will make an upgrade fail
+# part way through. To allow updates, replace the ProtectSystem line with:
+#
+#   ProtectSystem=no
+#   ReadWritePaths=/var/log/constellation
+#
+# That is a real reduction in isolation, which is the honest price of letting
+# a web service change installed software. Leave updates switched off if you
+# are not prepared to pay it.
+# -------------------------------------------------------------------------
 
 [Install]
 WantedBy=multi-user.target

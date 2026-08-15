@@ -4,13 +4,15 @@ import (
 	"context"
 	"sort"
 	"strings"
+
+	"github.com/brian0h3c/constellation/internal/sys"
 )
 
 func mysqlQuery(ctx context.Context, query string) []string {
 	if !has(ctx, "mysql") {
 		return nil
 	}
-	return lines(run(ctx, "mysql", "-NBe", query))
+	return sys.RunTabular(ctx, "mysql", "-NBe", query)
 }
 
 func fields(line string, min int) []string {
