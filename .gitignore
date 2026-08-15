@@ -1,0 +1,6 @@
+/dist/
+/constellation
+.DS_Store
+
+# Deployment configuration for my own server. Kept locally, not published.
+/infra/

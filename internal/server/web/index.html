@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Constellation</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #171d25; --panel-2: #1e2630; --line: #2a3441;
+    --text: #e6edf3; --muted: #8b98a5; --accent: #4c9aff;
+    --ok: #3fb950; --warn: #d29922; --bad: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    padding: 20px 24px; border-bottom: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; gap: 16px; align-items: baseline; justify-content: space-between;
+  }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 32px 0 12px; }
+  .sub { color: var(--muted); font-size: 12px; }
+  main { padding: 0 24px 48px; max-width: 1400px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 20px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .stat .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .stat .value { font-size: 20px; font-weight: 600; margin-top: 4px; }
+  .bar { height: 4px; background: var(--panel-2); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .card-head { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+  .card-head a { color: var(--text); text-decoration: none; font-weight: 600; font-size: 15px; }
+  .card-head a:hover { color: var(--accent); text-decoration: underline; }
+  .rows { padding: 6px 16px 14px; }
+  .row { display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--panel-2); font-size: 13px; }
+  .row:last-child { border-bottom: 0; }
+  .row .k { color: var(--muted); width: 108px; flex: none; }
+  .row .v { word-break: break-word; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--panel-2); padding: 1px 6px; border-radius: 4px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 20px; border: 1px solid var(--line); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .badge.php { color: #a78bfa; border-color: #4c3f80; }
+  .badge.proxy { color: #7ee787; border-color: #2d5a35; }
+  .badge.static { color: #79c0ff; border-color: #1f4b78; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--panel-2); font-size: 13px; vertical-align: top; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  tr:last-child td { border-bottom: 0; }
+  .note { color: var(--warn); font-size: 13px; }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 14px; cursor: pointer; font-size: 13px; }
+  button:hover { border-color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="host">Constellation</h1>
+    <div class="sub" id="hostmeta">loading…</div>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center">
+    <span class="sub" id="generated"></span>
+    <button id="refresh">Refresh</button>
+  </div>
+</header>
+<main>
+  <div class="stats" id="stats"></div>
+  <h2>Projects</h2>
+  <div class="grid" id="projects"></div>
+  <h2>Databases</h2>
+  <div id="databases"></div>
+  <h2>Database accounts</h2>
+  <div id="dbusers"></div>
+  <h2>Notes</h2>
+  <div id="notes"></div>
+</main>
+<script>
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+
+const bytes = (n) => {
+  if (n === null || n === undefined) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = Number(n), unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${value < 10 && unit > 0 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+};
+
+const duration = (seconds) => {
+  const d = Math.floor(seconds / 86400), h = Math.floor((seconds % 86400) / 3600);
+  return d > 0 ? `${d}d ${h}h` : `${h}h ${Math.floor((seconds % 3600) / 60)}m`;
+};
+
+const ago = (iso) => {
+  if (!iso) return '—';
+  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1440) return `${Math.round(mins / 60)}h ago`;
+  return `${Math.round(mins / 1440)}d ago`;
+};
+
+const stateDot = (state) => {
+  const kind = state === 'active' ? 'ok' : state === 'activating' ? 'warn' : state ? 'bad' : 'warn';
+  return `<span class="dot ${kind}"></span>`;
+};
+
+const row = (key, value) => value === null || value === undefined || value === ''
+  ? '' : `<div class="row"><div class="k">${escapeHtml(key)}</div><div class="v">${value}</div></div>`;
+
+function runtimeText(project) {
+  const r = project.runtime || {};
+  if (r.kind === 'php-fpm') {
+    const s = r.status;
+    const load = s ? ` · ${s.active_processes} busy of ${r.max_children || '?'}` : '';
+    return `PHP ${escapeHtml(r.version)} <span class="sub">pool ${escapeHtml(r.pool)}${escapeHtml(load)}</span>`;
+  }
+  if (r.kind === 'proxy') {
+    return `${escapeHtml(r.process || 'proxy')} <span class="sub">port ${escapeHtml(r.port)}</span>`;
+  }
+  return 'Static files <span class="sub">served by nginx</span>';
+}
+
+function databaseText(db) {
+  if (!db || !db.name) return '<span class="sub">none</span>';
+  if (db.engine === 'sqlite') {
+    return `SQLite <code>${escapeHtml(db.name)}</code> <span class="sub">${db.size_mb} MB · ${db.tables} tables</span>`;
+  }
+  const size = db.size_mb ? ` · ${db.size_mb} MB · ${db.tables} tables` : '';
+  return `${escapeHtml(db.engine)} <code>${escapeHtml(db.name)}</code><span class="sub">${escapeHtml(size)}</span>`
+    + (db.user ? `<div class="sub">user ${escapeHtml(db.user)} @ ${escapeHtml(db.host || 'localhost')}</div>` : '');
+}
+
+function render(data) {
+  document.getElementById('host').textContent = data.host.hostname || 'Constellation';
+  document.getElementById('hostmeta').textContent = [
+    data.host.os, `kernel ${data.host.kernel}`, `${data.host.cpu_cores} cores`,
+    `up ${duration(data.host.uptime_seconds)}`, data.host.public_ip,
+  ].filter(Boolean).join(' · ');
+  document.getElementById('generated').textContent = `updated ${ago(data.generated_at)}`;
+
+  const r = data.resources;
+  const memUsed = r.memory_total - r.memory_available;
+  document.getElementById('stats').innerHTML = [
+    { label: 'Projects', value: data.projects.length },
+    { label: 'Memory', value: `${bytes(memUsed)} / ${bytes(r.memory_total)}`, pct: (memUsed / r.memory_total) * 100 },
+    { label: 'Disk', value: `${bytes(r.disk_used)} / ${bytes(r.disk_total)}`, pct: r.disk_percent },
+    { label: 'Load (1m)', value: (data.host.load || [0])[0], pct: ((data.host.load || [0])[0] / data.host.cpu_cores) * 100 },
+    { label: 'PHP', value: (data.runtimes.php || []).join(', ') || '—' },
+    { label: 'Database', value: (data.runtimes.mysql || '—').split('-')[0] },
+  ].map((s) => `<div class="stat"><div class="label">${escapeHtml(s.label)}</div>
+      <div class="value">${escapeHtml(s.value)}</div>
+      ${s.pct !== undefined ? `<div class="bar"><span style="width:${Math.min(100, Math.max(0, s.pct)).toFixed(0)}%"></span></div>` : ''}
+    </div>`).join('');
+
+  document.getElementById('projects').innerHTML = data.projects.map((p) => {
+    const svc = p.service || {};
+    const git = p.git || {};
+    const tls = p.tls || {};
+    return `<div class="card">
+      <div class="card-head">
+        <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener">${escapeHtml(p.primary_domain)}</a>
+        <span class="badge ${escapeHtml(p.type)}">${escapeHtml(p.type)}</span>
+      </div>
+      <div class="rows">
+        ${row('Folder', p.path || p.document_root ? `<code>${escapeHtml(p.path || p.document_root)}</code>` : null)}
+        ${row('Runtime', runtimeText(p))}
+        ${row('Database', databaseText(p.database))}
+        ${row('Service', svc.unit ? `${stateDot(svc.state)}<code>${escapeHtml(svc.unit)}</code> <span class="sub">${escapeHtml(svc.state)}${svc.memory_bytes ? ' · ' + bytes(svc.memory_bytes) : ''}</span>` : null)}
+        ${row('Disk', p.size_bytes !== null ? bytes(p.size_bytes) : null)}
+        ${row('Owner', p.owner ? `<code>${escapeHtml(p.owner)}</code>` : null)}
+        ${row('Domains', p.domains.map((d) => escapeHtml(d)).join(', '))}
+        ${row('Git', git.commit ? `<code>${escapeHtml(git.commit)}</code> ${escapeHtml(git.branch || '')} <span class="sub">${ago(git.committed_at)}${git.dirty ? ' · uncommitted' : ''}</span>` : null)}
+        ${row('TLS', tls.days_left !== undefined ? `expires in ${tls.days_left} days` : null)}
+      </div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('databases').innerHTML = `<table>
+    <tr><th>Database</th><th>Engine</th><th>Tables</th><th>Size</th><th>Encoding</th><th>Accounts</th><th>Used by</th></tr>
+    ${data.databases.map((d) => {
+      const owner = data.projects.find((p) => p.database && p.database.name === d.name);
+      const accounts = (data.database_users || [])
+        .filter((u) => (u.databases || []).some((g) => g.database === d.name))
+        .map((u) => `${escapeHtml(u.user)} <span class="sub">(${escapeHtml((u.databases.find((g) => g.database === d.name) || {}).level)})</span>`);
+      const biggest = (d.largest_tables || []).slice(0, 3).map((t) => `${escapeHtml(t.name)} ${t.size_mb} MB`).join(' · ');
+      return `<tr>
+        <td><code>${escapeHtml(d.name)}</code>${biggest ? `<div class="sub">${biggest}</div>` : ''}</td>
+        <td>${escapeHtml(d.engine)}</td>
+        <td>${escapeHtml(d.tables)}</td>
+        <td>${d.size_mb} MB</td>
+        <td class="sub">${escapeHtml(d.collation || (d.engine === 'sqlite' ? 'file' : '—'))}</td>
+        <td>${accounts.length ? accounts.join('<br>') : '<span class="sub">local file</span>'}</td>
+        <td>${owner ? escapeHtml(owner.primary_domain) : '<span class="note">not referenced by any site</span>'}</td>
+      </tr>`;
+    }).join('')}
+  </table>`;
+
+  const accounts = (data.database_users || []).filter((u) => !u.system_account);
+  const hidden = (data.database_users || []).length - accounts.length;
+  document.getElementById('dbusers').innerHTML = accounts.length ? `<table>
+    <tr><th>Account</th><th>Auth method</th><th>Status</th><th>Database access</th><th>Server-wide</th></tr>
+    ${accounts.map((u) => `<tr>
+      <td><code>${escapeHtml(u.user)}@${escapeHtml(u.host)}</code></td>
+      <td class="sub">${escapeHtml(u.auth_plugin)}</td>
+      <td>${u.locked ? '<span class="dot bad"></span>locked' : u.password_expired ? '<span class="dot warn"></span>password expired' : '<span class="dot ok"></span>active'}</td>
+      <td>${(u.databases || []).length
+        ? u.databases.map((g) => `<code>${escapeHtml(g.database)}</code> <span class="sub">${escapeHtml(g.level)}</span>`).join('<br>')
+        : '<span class="sub">none</span>'}</td>
+      <td class="sub">${(u.global_privileges || []).length ? escapeHtml(u.global_privileges.join(', ')) : '—'}</td>
+    </tr>`).join('')}
+  </table>${hidden ? `<div class="sub" style="margin-top:8px">${hidden} built-in system accounts hidden.</div>` : ''}`
+    : '<div class="sub">No database accounts found.</div>';
+
+  const notes = [];
+  (data.unused_php_pools || []).forEach((p) => notes.push(
+    `PHP-FPM pool <code>${escapeHtml(p.pool)}</code> (PHP ${escapeHtml(p.version)}) is running but no site routes to it.`));
+  data.projects.forEach((p) => {
+    if (p.tls && p.tls.days_left !== undefined && p.tls.days_left < 30) {
+      notes.push(`Certificate for <code>${escapeHtml(p.primary_domain)}</code> expires in ${p.tls.days_left} days.`);
+    }
+    if (p.service && p.service.state && !['active', 'activating'].includes(p.service.state)) {
+      notes.push(`Service <code>${escapeHtml(p.service.unit)}</code> for ${escapeHtml(p.primary_domain)} is ${escapeHtml(p.service.state)}.`);
+    }
+  });
+  (data.databases || []).forEach((d) => {
+    if (!data.projects.some((p) => p.database && p.database.name === d.name)) {
+      notes.push(`Database <code>${escapeHtml(d.name)}</code> (${d.size_mb} MB) is not referenced by any site.`);
+    }
+  });
+  if (data.resources.disk_percent > 80) notes.push(`Disk is ${data.resources.disk_percent}% full.`);
+  document.getElementById('notes').innerHTML = notes.length
+    ? `<table>${notes.map((n) => `<tr><td>${n}</td></tr>`).join('')}</table>`
+    : '<div class="sub">Nothing needs attention.</div>';
+}
+
+async function load() {
+  try {
+    const response = await fetch('api/inventory', { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    render(await response.json());
+  } catch (error) {
+    document.getElementById('hostmeta').textContent = `Could not load inventory: ${error.message}`;
+  }
+}
+
+document.getElementById('refresh').addEventListener('click', load);
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>

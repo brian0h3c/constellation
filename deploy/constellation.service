@@ -1,0 +1,24 @@
+[Unit]
+Description=Constellation server inventory
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/constellation serve --listen 127.0.0.1:8787
+Restart=on-failure
+RestartSec=10s
+
+# Reading pool config, systemd state and database metadata needs privileges,
+# but nothing here ever writes.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+
+# Uncomment to require basic auth when the port is reachable from elsewhere.
+# Environment=CONSTELLATION_USERNAME=admin
+# Environment=CONSTELLATION_PASSWORD=change-me
+
+[Install]
+WantedBy=multi-user.target
