@@ -11,6 +11,8 @@ For every site it finds, it reports the folder, the runtime and version, the
 database and its size, the service behind it, disk usage, TLS expiry and the
 current commit.
 
+![Constellation dashboard](docs/screenshot.png)
+
 ## What it shows
 
 - **Sites** discovered from your nginx configuration, with domains and document roots
