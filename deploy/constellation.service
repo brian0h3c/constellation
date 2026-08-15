@@ -10,10 +10,10 @@ Restart=on-failure
 RestartSec=10s
 
 # Reading pool config, systemd state and database metadata needs privileges,
-# but nothing here ever writes.
-ProtectSystem=strict
+# but nothing here ever writes. ProtectSystem=full rather than strict because
+# `nginx -T` opens its pid file under /run, which strict makes read-only.
+ProtectSystem=full
 ProtectHome=read-only
-PrivateTmp=true
 NoNewPrivileges=true
 
 # Uncomment to require basic auth when the port is reachable from elsewhere.
