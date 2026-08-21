@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/constellation serve --listen 127.0.0.1:8787
+ExecStart=/usr/local/bin/constellation serve --listen 127.0.0.1:8787 --require-auth
 Restart=on-failure
 RestartSec=10s
 
@@ -17,10 +17,17 @@ ProtectSystem=full
 ProtectHome=read-only
 NoNewPrivileges=true
 
-# Basic auth. Required by --allow unless the listener is loopback only, in
-# which case whatever proxies the port is expected to authenticate instead.
+# Basic auth fallback. Do not configure it alongside OpenID Connect.
 # Environment=CONSTELLATION_USERNAME=admin
 # Environment=CONSTELLATION_PASSWORD=change-me
+
+# OpenID Connect. Keep the client secret in a root-owned EnvironmentFile rather
+# than this world-readable unit or a command-line flag.
+# Environment=CONSTELLATION_OIDC_ISSUER=https://id.example.com
+# Environment=CONSTELLATION_OIDC_CLIENT_ID=cli_example
+# Environment=CONSTELLATION_OIDC_ADMIN_SUBJECT=sub_example
+# Environment=CONSTELLATION_OIDC_REDIRECT_URL=https://server.example.com/auth/callback
+EnvironmentFile=-/etc/constellation/oidc.env
 
 # Capabilities beyond the read-only inventory. Off unless named here.
 #   data     read rows out of databases

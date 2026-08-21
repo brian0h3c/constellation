@@ -1,6 +1,6 @@
 const state = {
   inventory: null,
-  session: { capabilities: {}, file_roots: [], csrf_token: '', max_rows: 500 },
+  session: { auth: {}, capabilities: {}, file_roots: [], csrf_token: '', max_rows: 500 },
   tab: 'overview',
   db: { database: null, table: null, tables: [], schema: null, page: null, sort: '', dir: 'asc', offset: 0, limit: 50 },
   files: { path: null, listing: null, file: null },
@@ -657,10 +657,23 @@ async function boot() {
   } catch (error) {
     // An older build without the session route still serves the inventory.
   }
+  if (state.session.auth && state.session.auth.authenticated) {
+    $('actor').textContent = state.session.auth.email;
+    $('actor').classList.remove('hidden');
+    $('logout').classList.remove('hidden');
+  }
   document.querySelectorAll('nav button').forEach((button) => {
     button.addEventListener('click', () => showTab(button.dataset.tab));
   });
   $('refresh').addEventListener('click', load);
+  $('logout').addEventListener('click', async () => {
+    try {
+      await api('auth/logout', { method: 'POST' });
+      window.location.href = 'auth/signed-out';
+    } catch (error) {
+      $('hostmeta').textContent = `Could not sign out: ${error.message}`;
+    }
+  });
 
   await load();
   showTab('overview');

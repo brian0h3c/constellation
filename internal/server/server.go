@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -26,10 +27,12 @@ import (
 var assets embed.FS
 
 type Options struct {
-	Listen   string
-	Interval time.Duration
-	Username string
-	Password string
+	Listen      string
+	Interval    time.Duration
+	Username    string
+	Password    string
+	OIDC        OIDCOptions
+	RequireAuth bool
 
 	// Capabilities are off unless switched on. Listing folders and reading table
 	// structure are always allowed; reading rows, reading file contents and
@@ -46,6 +49,7 @@ type Server struct {
 	options Options
 	runner  *actions.Runner
 	token   string
+	auth    *oidcAuth
 
 	mu       sync.RWMutex
 	report   collect.Report
@@ -60,12 +64,27 @@ func New(options Options) *Server {
 		options: options,
 		runner:  actions.NewRunner(options.AuditPath),
 		token:   randomToken(),
+		auth:    newOIDCAuth(options.OIDC),
 	}
 }
 
 // Run refreshes the inventory in the background and serves the last good
 // snapshot, so a slow collection never blocks a page load.
 func (s *Server) Run(ctx context.Context) error {
+	if err := s.auth.validate(); err != nil {
+		return err
+	}
+	if s.options.RequireAuth && !s.auth.enabled() && s.options.Username == "" {
+		return errors.New("authentication is required but no provider or basic auth credentials are configured")
+	}
+	if s.auth.enabled() {
+		discoveryContext, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if _, _, err := s.auth.providerConfig(discoveryContext); err != nil {
+			return fmt.Errorf("OIDC discovery failed: %w", err)
+		}
+	}
+
 	// The first collection runs in the background too. Doing it before binding
 	// the port meant systemd reported the unit active while connections were
 	// still refused, and asking apt what it would upgrade can take a minute.
@@ -103,6 +122,10 @@ func (s *Server) Run(ctx context.Context) error {
 	mux.HandleFunc("/api/files/content", s.handleFileContent)
 	mux.HandleFunc("/api/updates/run", s.handleUpdateRun)
 	mux.HandleFunc("/api/updates/jobs", s.handleUpdateJobs)
+	mux.HandleFunc("/auth/login", s.auth.handleLogin)
+	mux.HandleFunc("/auth/callback", s.auth.handleCallback)
+	mux.HandleFunc("/auth/logout", s.handleLogout)
+	mux.HandleFunc("/auth/signed-out", s.auth.handleSignedOut)
 	mux.Handle("/", http.FileServer(http.FS(ui)))
 
 	server := &http.Server{
@@ -170,8 +193,13 @@ func (s *Server) handleInventory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	identity, authenticated := principalFromRequest(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"csrf_token": s.token,
+		"auth": map[string]any{
+			"authenticated": authenticated,
+			"email":         identity.Email,
+		},
 		"capabilities": map[string]bool{
 			"data":    s.options.AllowData,
 			"files":   s.options.AllowFiles,
@@ -325,7 +353,11 @@ func (s *Server) handleUpdateRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	actor, _, _ := r.BasicAuth()
+	identity, authenticated := principalFromRequest(r)
+	actor := identity.Email
+	if !authenticated {
+		actor, _, _ = r.BasicAuth()
+	}
 	if actor == "" {
 		// A proxy in front may be the one holding the password. Recording who it
 		// authenticated is the difference between an audit trail and a log line.
@@ -343,6 +375,14 @@ func (s *Server) handleUpdateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, job)
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if !s.checkCSRF(r) {
+		writeError(w, http.StatusForbidden, errors.New("missing or invalid request token"))
+		return
+	}
+	s.auth.handleLogout(w, r)
 }
 
 // checkCSRF defends the one route that changes the server. Basic auth means the
@@ -392,6 +432,9 @@ func randomToken() string {
 }
 
 func (s *Server) withAuth(next http.Handler) http.Handler {
+	if s.auth.enabled() {
+		return s.auth.middleware(next)
+	}
 	if s.options.Username == "" {
 		return next
 	}

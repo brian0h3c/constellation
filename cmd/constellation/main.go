@@ -55,6 +55,11 @@ func serve(ctx context.Context, args []string) error {
 	interval := flags.Duration("interval", 5*time.Minute, "how often to refresh the inventory")
 	username := flags.String("username", "", "basic auth username (empty disables auth)")
 	password := flags.String("password", "", "basic auth password")
+	requireAuth := flags.Bool("require-auth", false, "refuse to start without authentication")
+	oidcIssuer := flags.String("oidc-issuer", "", "OpenID Connect issuer")
+	oidcClientID := flags.String("oidc-client-id", "", "OpenID Connect client id")
+	oidcAdminSubject := flags.String("oidc-admin-subject", "", "only OpenID Connect subject allowed to sign in")
+	oidcRedirectURL := flags.String("oidc-redirect-url", "", "exact public OpenID Connect callback URL")
 	allow := flags.String("allow", "", "comma separated capabilities: data, files, updates")
 	roots := flags.String("file-roots", "", "comma separated folders the file browser may open")
 	audit := flags.String("audit-log", "/var/log/constellation/audit.log", "where to record changes")
@@ -73,6 +78,18 @@ func serve(ctx context.Context, args []string) error {
 	if user != "" && pass == "" {
 		return fmt.Errorf("a username was given without a password")
 	}
+	oidcOptions := server.OIDCOptions{
+		Issuer:       envOrValue("CONSTELLATION_OIDC_ISSUER", *oidcIssuer),
+		ClientID:     envOrValue("CONSTELLATION_OIDC_CLIENT_ID", *oidcClientID),
+		ClientSecret: os.Getenv("CONSTELLATION_OIDC_CLIENT_SECRET"),
+		AdminSubject: envOrValue("CONSTELLATION_OIDC_ADMIN_SUBJECT", *oidcAdminSubject),
+		RedirectURL:  envOrValue("CONSTELLATION_OIDC_REDIRECT_URL", *oidcRedirectURL),
+	}
+	oidcConfigured := oidcOptions.Issuer != "" || oidcOptions.ClientID != "" ||
+		oidcOptions.ClientSecret != "" || oidcOptions.AdminSubject != "" || oidcOptions.RedirectURL != ""
+	if oidcConfigured && user != "" {
+		return fmt.Errorf("configure either OpenID Connect or basic auth, not both")
+	}
 
 	enabled := *allow
 	if value := os.Getenv("CONSTELLATION_ALLOW"); value != "" {
@@ -87,8 +104,8 @@ func serve(ctx context.Context, args []string) error {
 	// A loopback listener is already behind whatever proxy published it, so the
 	// check is about reachability rather than about this process holding the
 	// password itself.
-	if len(capabilities) > 0 && user == "" && !loopbackOnly(*listen) {
-		return fmt.Errorf("refusing to enable %s on %s without a username and password",
+	if len(capabilities) > 0 && user == "" && !oidcConfigured && !loopbackOnly(*listen) {
+		return fmt.Errorf("refusing to enable %s on %s without authentication",
 			strings.Join(sortedKeys(capabilities), ", "), *listen)
 	}
 
@@ -97,6 +114,8 @@ func serve(ctx context.Context, args []string) error {
 		Interval:     *interval,
 		Username:     user,
 		Password:     pass,
+		OIDC:         oidcOptions,
+		RequireAuth:  *requireAuth,
 		AllowData:    capabilities["data"],
 		AllowFiles:   capabilities["files"],
 		AllowUpdates: capabilities["updates"],
@@ -111,6 +130,13 @@ func serve(ctx context.Context, args []string) error {
 	}
 
 	return server.New(options).Run(ctx)
+}
+
+func envOrValue(name, value string) string {
+	if configured := os.Getenv(name); configured != "" {
+		return configured
+	}
+	return value
 }
 
 func parseCapabilities(value string) (map[string]bool, error) {
@@ -173,6 +199,16 @@ Serve flags:
   -interval    inventory refresh interval (default 5m)
   -username    basic auth username, or CONSTELLATION_USERNAME
   -password    basic auth password, or CONSTELLATION_PASSWORD
+	-require-auth
+							 refuse to start unless OpenID Connect or basic auth is configured
+	-oidc-issuer OpenID Connect issuer, or CONSTELLATION_OIDC_ISSUER
+	-oidc-client-id
+							 OpenID Connect client id, or CONSTELLATION_OIDC_CLIENT_ID
+	-oidc-admin-subject
+							 only subject allowed to sign in, or CONSTELLATION_OIDC_ADMIN_SUBJECT
+	-oidc-redirect-url
+							 exact callback URL, or CONSTELLATION_OIDC_REDIRECT_URL
+							 client secret is accepted only through CONSTELLATION_OIDC_CLIENT_SECRET
   -allow       capabilities beyond the read-only inventory, or CONSTELLATION_ALLOW:
                  data     read rows out of databases
                  files    read the contents of files

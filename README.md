@@ -114,10 +114,29 @@ location / {
 ## Authentication
 
 Constellation binds to localhost by default and has no authentication, on the
-assumption that you will reach it over an SSH tunnel or put your own
-authentication in front of it.
+assumption that you will reach it over an SSH tunnel or configure authentication
+before publishing it.
 
-If you expose it directly, turn on basic auth:
+For OpenID Connect, register an exact callback URL ending in `/auth/callback`
+and request `openid email`. Configure the immutable `sub` belonging to the one
+administrator who may enter; email is used only as the audit label.
+
+```sh
+CONSTELLATION_OIDC_ISSUER=https://id.example.com \
+CONSTELLATION_OIDC_CLIENT_ID=cli_example \
+CONSTELLATION_OIDC_CLIENT_SECRET=... \
+CONSTELLATION_OIDC_ADMIN_SUBJECT=sub_example \
+CONSTELLATION_OIDC_REDIRECT_URL=https://server.example.com/auth/callback \
+constellation serve
+```
+
+Keep the client secret in a root-owned `0600` environment file inside a `0700`
+directory when running under systemd. Use `--require-auth` on any published
+deployment so a missing file or setting prevents startup. Sessions last 12 hours and are invalidated whenever the process
+restarts. Signing out ends only the Constellation session; it does not sign the
+person out of the identity provider or other applications.
+
+Basic auth remains available as a fallback:
 
 ```sh
 CONSTELLATION_USERNAME=admin CONSTELLATION_PASSWORD=... constellation serve
@@ -129,8 +148,9 @@ process list.
 ## Why it needs root
 
 Reading pool configuration, systemd state and MySQL metadata requires
-privileges. Constellation only ever reads. It runs no commands on your behalf,
-changes no configuration, and has no write API.
+privileges. Inventory collection only reads. When the optional `updates`
+capability is on, the fixed update API can run the guarded apt operations
+described above.
 
 Credentials are never collected. Any configuration key whose name looks like a
 secret, such as anything containing `PASSWORD`, `SECRET`, `KEY`, `TOKEN` or
@@ -158,7 +178,8 @@ make release        # binaries for linux amd64 and arm64
 make check          # fmt, vet and build
 ```
 
-There are no dependencies beyond the Go standard library.
+Runtime builds are static. The source uses Go's OAuth2 and OIDC modules for
+identity-provider discovery, PKCE, and signed ID-token verification.
 
 ## Status
 

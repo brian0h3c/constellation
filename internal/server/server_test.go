@@ -1,10 +1,15 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/brian0h3c/constellation/internal/actions"
 )
 
 func newTestServer(options Options) *Server {
@@ -148,5 +153,88 @@ func TestUnauthenticatedRequestsAreRefusedWhenAuthIsConfigured(t *testing.T) {
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("valid credentials returned %d, want 200", recorder.Code)
+	}
+}
+
+func TestOIDCRefusesAnUnlistedSubjectEvenWithAValidSessionSignature(t *testing.T) {
+	server := newTestServer(Options{OIDC: OIDCOptions{
+		Issuer:       "https://id.example.com",
+		ClientID:     "client",
+		ClientSecret: "secret",
+		AdminSubject: "sub_admin",
+		RedirectURL:  "https://c.example.com/projects/auth/callback",
+	}})
+	handler := server.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("reached"))
+	}))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/inventory", nil)
+	request.AddCookie(&http.Cookie{
+		Name: sessionCookieName,
+		Value: server.auth.sign(principal{
+			Subject: "sub_someone_else",
+			Email:   "someone@example.com",
+			Expires: time.Now().Add(time.Hour).Unix(),
+		}),
+	})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("an unlisted subject returned %d, want 401", recorder.Code)
+	}
+}
+
+func TestOIDCSessionCarriesTheVerifiedActor(t *testing.T) {
+	server := newTestServer(Options{OIDC: OIDCOptions{
+		Issuer:       "https://id.example.com",
+		ClientID:     "client",
+		ClientSecret: "secret",
+		AdminSubject: "sub_admin",
+		RedirectURL:  "https://c.example.com/projects/auth/callback",
+	}})
+	handler := server.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := principalFromRequest(r)
+		if !ok {
+			t.Fatal("verified principal was not placed in request context")
+		}
+		w.Write([]byte(identity.Email))
+	}))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/inventory", nil)
+	request.AddCookie(&http.Cookie{
+		Name: sessionCookieName,
+		Value: server.auth.sign(principal{
+			Subject: "sub_admin",
+			Email:   "brian@example.com",
+			Expires: time.Now().Add(time.Hour).Unix(),
+		}),
+	})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK || recorder.Body.String() != "brian@example.com" {
+		t.Fatalf("verified session returned %d %q", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestUpdateJobUsesTheVerifiedOIDCActor(t *testing.T) {
+	server := newTestServer(Options{AllowUpdates: true})
+	request := httptest.NewRequest(http.MethodPost, "/api/updates/run", strings.NewReader(`{"kind":"refresh"}`))
+	request.Header.Set("X-Constellation-Token", server.token)
+	request = request.WithContext(context.WithValue(request.Context(), principalContextKey{}, principal{
+		Subject: "sub_admin", Email: "brian@example.com",
+	}))
+	recorder := httptest.NewRecorder()
+	server.handleUpdateRun(recorder, request)
+	if recorder.Code != http.StatusAccepted {
+		t.Fatalf("update returned %d: %s", recorder.Code, recorder.Body.String())
+	}
+	var job actions.Job
+	if err := json.Unmarshal(recorder.Body.Bytes(), &job); err != nil {
+		t.Fatal(err)
+	}
+	if job.Actor != "brian@example.com" {
+		t.Fatalf("job actor was %q", job.Actor)
 	}
 }
