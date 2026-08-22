@@ -17,12 +17,9 @@ ProtectSystem=full
 ProtectHome=read-only
 NoNewPrivileges=true
 
-# Basic auth fallback. Do not configure it alongside OpenID Connect.
-# Environment=CONSTELLATION_USERNAME=admin
-# Environment=CONSTELLATION_PASSWORD=change-me
-
-# OpenID Connect. Keep the client secret in a root-owned EnvironmentFile rather
-# than this world-readable unit or a command-line flag.
+# OpenID Connect is the only way to sign in. Keep the client secret in a
+# root-owned EnvironmentFile rather than this world-readable unit or a
+# command-line flag.
 # Environment=CONSTELLATION_OIDC_ISSUER=https://id.example.com
 # Environment=CONSTELLATION_OIDC_CLIENT_ID=cli_example
 # Environment=CONSTELLATION_OIDC_ADMIN_SUBJECT=sub_example

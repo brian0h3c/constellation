@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"encoding/hex"
@@ -29,8 +28,6 @@ var assets embed.FS
 type Options struct {
 	Listen      string
 	Interval    time.Duration
-	Username    string
-	Password    string
 	OIDC        OIDCOptions
 	RequireAuth bool
 
@@ -74,8 +71,8 @@ func (s *Server) Run(ctx context.Context) error {
 	if err := s.auth.validate(); err != nil {
 		return err
 	}
-	if s.options.RequireAuth && !s.auth.enabled() && s.options.Username == "" {
-		return errors.New("authentication is required but no provider or basic auth credentials are configured")
+	if s.options.RequireAuth && !s.auth.enabled() {
+		return errors.New("authentication is required but no identity provider is configured")
 	}
 	if s.auth.enabled() {
 		discoveryContext, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -353,16 +350,10 @@ func (s *Server) handleUpdateRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	identity, authenticated := principalFromRequest(r)
+	// Only a verified session names an actor. A proxy header would be trusted
+	// from anyone who can reach the port, which is not an audit trail.
+	identity, _ := principalFromRequest(r)
 	actor := identity.Email
-	if !authenticated {
-		actor, _, _ = r.BasicAuth()
-	}
-	if actor == "" {
-		// A proxy in front may be the one holding the password. Recording who it
-		// authenticated is the difference between an audit trail and a log line.
-		actor = r.Header.Get("X-Forwarded-User")
-	}
 	job, err := s.runner.Start(actions.Request{
 		Kind:          body.Kind,
 		Packages:      body.Packages,
@@ -385,9 +376,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	s.auth.handleLogout(w, r)
 }
 
-// checkCSRF defends the one route that changes the server. Basic auth means the
-// browser attaches credentials to whatever request another site provokes, so a
-// token that attacking page cannot read is what actually stops a forged POST.
+// checkCSRF defends the one route that changes the server. The session cookie
+// rides along on whatever request another site provokes, so a token that
+// attacking page cannot read is what actually stops a forged POST.
 func (s *Server) checkCSRF(r *http.Request) bool {
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
 		return false
@@ -435,26 +426,5 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 	if s.auth.enabled() {
 		return s.auth.middleware(next)
 	}
-	if s.options.Username == "" {
-		return next
-	}
-
-	// Hashing first keeps the comparison constant time regardless of input length.
-	wantUser := sha256.Sum256([]byte(s.options.Username))
-	wantPass := sha256.Sum256([]byte(s.options.Password))
-
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, password, ok := r.BasicAuth()
-		if ok {
-			gotUser := sha256.Sum256([]byte(user))
-			gotPass := sha256.Sum256([]byte(password))
-			if subtle.ConstantTimeCompare(gotUser[:], wantUser[:]) == 1 &&
-				subtle.ConstantTimeCompare(gotPass[:], wantPass[:]) == 1 {
-				next.ServeHTTP(w, r)
-				return
-			}
-		}
-		w.Header().Set("WWW-Authenticate", `Basic realm="constellation", charset="UTF-8"`)
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-	})
+	return next
 }

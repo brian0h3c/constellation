@@ -42,7 +42,7 @@ func TestGatedRoutesAreClosedByDefault(t *testing.T) {
 	}
 }
 
-// Basic auth credentials ride along on any request another site provokes, so
+// The session cookie rides along on any request another site provokes, so
 // the token is what actually separates a real click from a forged one.
 func TestUpdateRunRequiresTheCSRFToken(t *testing.T) {
 	server := newTestServer(Options{AllowUpdates: true})
@@ -127,32 +127,30 @@ func TestSessionReportsCapabilities(t *testing.T) {
 	}
 }
 
-func TestUnauthenticatedRequestsAreRefusedWhenAuthIsConfigured(t *testing.T) {
-	server := newTestServer(Options{Username: "admin", Password: "secret"})
+// Basic auth used to be a way in. Presenting those credentials must now do
+// nothing at all, or removing it was cosmetic.
+func TestBasicAuthCredentialsNoLongerAuthenticate(t *testing.T) {
+	server := newTestServer(Options{OIDC: OIDCOptions{
+		Issuer:       "https://id.example.com",
+		ClientID:     "client",
+		ClientSecret: "secret",
+		AdminSubject: "sub_admin",
+		RedirectURL:  "https://c.example.com/projects/auth/callback",
+	}})
 	handler := server.withAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("reached"))
 	}))
 
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/inventory", nil))
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("returned %d, want 401", recorder.Code)
-	}
-
 	request := httptest.NewRequest(http.MethodGet, "/api/inventory", nil)
-	request.SetBasicAuth("admin", "wrong")
-	recorder = httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("a wrong password returned %d, want 401", recorder.Code)
-	}
-
-	request = httptest.NewRequest(http.MethodGet, "/api/inventory", nil)
 	request.SetBasicAuth("admin", "secret")
-	recorder = httptest.NewRecorder()
+	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("valid credentials returned %d, want 200", recorder.Code)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("basic auth credentials returned %d, want 401", recorder.Code)
+	}
+	if recorder.Header().Get("WWW-Authenticate") != "" {
+		t.Fatal("the server still invites basic auth")
 	}
 }
 

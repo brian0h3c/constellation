@@ -53,8 +53,6 @@ func serve(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := flags.String("listen", "127.0.0.1:8787", "address to listen on")
 	interval := flags.Duration("interval", 5*time.Minute, "how often to refresh the inventory")
-	username := flags.String("username", "", "basic auth username (empty disables auth)")
-	password := flags.String("password", "", "basic auth password")
 	requireAuth := flags.Bool("require-auth", false, "refuse to start without authentication")
 	oidcIssuer := flags.String("oidc-issuer", "", "OpenID Connect issuer")
 	oidcClientID := flags.String("oidc-client-id", "", "OpenID Connect client id")
@@ -67,17 +65,8 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 
-	// Credentials are safer in the environment than in a process listing.
-	user, pass := *username, *password
-	if value := os.Getenv("CONSTELLATION_USERNAME"); value != "" {
-		user = value
-	}
-	if value := os.Getenv("CONSTELLATION_PASSWORD"); value != "" {
-		pass = value
-	}
-	if user != "" && pass == "" {
-		return fmt.Errorf("a username was given without a password")
-	}
+	// The client secret is read only from the environment, never a flag, because
+	// flags are visible in the process list.
 	oidcOptions := server.OIDCOptions{
 		Issuer:       envOrValue("CONSTELLATION_OIDC_ISSUER", *oidcIssuer),
 		ClientID:     envOrValue("CONSTELLATION_OIDC_CLIENT_ID", *oidcClientID),
@@ -87,9 +76,6 @@ func serve(ctx context.Context, args []string) error {
 	}
 	oidcConfigured := oidcOptions.Issuer != "" || oidcOptions.ClientID != "" ||
 		oidcOptions.ClientSecret != "" || oidcOptions.AdminSubject != "" || oidcOptions.RedirectURL != ""
-	if oidcConfigured && user != "" {
-		return fmt.Errorf("configure either OpenID Connect or basic auth, not both")
-	}
 
 	enabled := *allow
 	if value := os.Getenv("CONSTELLATION_ALLOW"); value != "" {
@@ -103,8 +89,8 @@ func serve(ctx context.Context, args []string) error {
 	// Capabilities beyond the read-only inventory need something in front of them.
 	// A loopback listener is already behind whatever proxy published it, so the
 	// check is about reachability rather than about this process holding the
-	// password itself.
-	if len(capabilities) > 0 && user == "" && !oidcConfigured && !loopbackOnly(*listen) {
+	// identity itself.
+	if len(capabilities) > 0 && !oidcConfigured && !loopbackOnly(*listen) {
 		return fmt.Errorf("refusing to enable %s on %s without authentication",
 			strings.Join(sortedKeys(capabilities), ", "), *listen)
 	}
@@ -112,8 +98,6 @@ func serve(ctx context.Context, args []string) error {
 	options := server.Options{
 		Listen:       *listen,
 		Interval:     *interval,
-		Username:     user,
-		Password:     pass,
 		OIDC:         oidcOptions,
 		RequireAuth:  *requireAuth,
 		AllowData:    capabilities["data"],
@@ -197,18 +181,16 @@ Usage:
 Serve flags:
   -listen      address to listen on (default 127.0.0.1:8787)
   -interval    inventory refresh interval (default 5m)
-  -username    basic auth username, or CONSTELLATION_USERNAME
-  -password    basic auth password, or CONSTELLATION_PASSWORD
-	-require-auth
-							 refuse to start unless OpenID Connect or basic auth is configured
-	-oidc-issuer OpenID Connect issuer, or CONSTELLATION_OIDC_ISSUER
-	-oidc-client-id
-							 OpenID Connect client id, or CONSTELLATION_OIDC_CLIENT_ID
-	-oidc-admin-subject
-							 only subject allowed to sign in, or CONSTELLATION_OIDC_ADMIN_SUBJECT
-	-oidc-redirect-url
-							 exact callback URL, or CONSTELLATION_OIDC_REDIRECT_URL
-							 client secret is accepted only through CONSTELLATION_OIDC_CLIENT_SECRET
+  -require-auth
+               refuse to start unless an identity provider is configured
+  -oidc-issuer OpenID Connect issuer, or CONSTELLATION_OIDC_ISSUER
+  -oidc-client-id
+               OpenID Connect client id, or CONSTELLATION_OIDC_CLIENT_ID
+  -oidc-admin-subject
+               only subject allowed to sign in, or CONSTELLATION_OIDC_ADMIN_SUBJECT
+  -oidc-redirect-url
+               exact callback URL, or CONSTELLATION_OIDC_REDIRECT_URL
+               the client secret is read only from CONSTELLATION_OIDC_CLIENT_SECRET
   -allow       capabilities beyond the read-only inventory, or CONSTELLATION_ALLOW:
                  data     read rows out of databases
                  files    read the contents of files

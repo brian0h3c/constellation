@@ -136,14 +136,13 @@ deployment so a missing file or setting prevents startup. Sessions last 12 hours
 restarts. Signing out ends only the Constellation session; it does not sign the
 person out of the identity provider or other applications.
 
-Basic auth remains available as a fallback:
+There is no password login. A shared password is a poor fit for a service that
+can read any file and change installed software: everyone holds the same one, it
+is rarely rotated, and the audit log cannot say who used it. Either reach
+Constellation over a tunnel, or put a real identity provider in front of it.
 
-```sh
-CONSTELLATION_USERNAME=admin CONSTELLATION_PASSWORD=... constellation serve
-```
-
-Prefer the environment variables over the flags, since flags are visible in the
-process list.
+The audit log names only a subject verified through the provider. A proxy header
+is never trusted for identity, since anyone able to reach the port could set it.
 
 ## Why it needs root
 
