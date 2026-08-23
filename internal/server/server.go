@@ -26,10 +26,9 @@ import (
 var assets embed.FS
 
 type Options struct {
-	Listen      string
-	Interval    time.Duration
-	OIDC        OIDCOptions
-	RequireAuth bool
+	Listen   string
+	Interval time.Duration
+	OIDC     OIDCOptions
 
 	// Capabilities are off unless switched on. Listing folders and reading table
 	// structure are always allowed; reading rows, reading file contents and
@@ -71,8 +70,11 @@ func (s *Server) Run(ctx context.Context) error {
 	if err := s.auth.validate(); err != nil {
 		return err
 	}
-	if s.options.RequireAuth && !s.auth.enabled() {
-		return errors.New("authentication is required but no identity provider is configured")
+	// Serving this without an identity provider would publish the filesystem and
+	// every database it can reach, so there is no unauthenticated mode to fall
+	// back to. Loopback is not treated as safe: a tunnel is a network too.
+	if !s.auth.enabled() {
+		return errors.New("an OpenID Connect provider must be configured; there is no unauthenticated mode")
 	}
 	if s.auth.enabled() {
 		discoveryContext, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -423,8 +425,5 @@ func randomToken() string {
 }
 
 func (s *Server) withAuth(next http.Handler) http.Handler {
-	if s.auth.enabled() {
-		return s.auth.middleware(next)
-	}
-	return next
+	return s.auth.middleware(next)
 }

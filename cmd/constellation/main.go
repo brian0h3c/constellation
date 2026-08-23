@@ -7,10 +7,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"net"
 	"os"
 	"os/signal"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -53,7 +51,6 @@ func serve(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := flags.String("listen", "127.0.0.1:8787", "address to listen on")
 	interval := flags.Duration("interval", 5*time.Minute, "how often to refresh the inventory")
-	requireAuth := flags.Bool("require-auth", false, "refuse to start without authentication")
 	oidcIssuer := flags.String("oidc-issuer", "", "OpenID Connect issuer")
 	oidcClientID := flags.String("oidc-client-id", "", "OpenID Connect client id")
 	oidcAdminSubject := flags.String("oidc-admin-subject", "", "only OpenID Connect subject allowed to sign in")
@@ -74,8 +71,6 @@ func serve(ctx context.Context, args []string) error {
 		AdminSubject: envOrValue("CONSTELLATION_OIDC_ADMIN_SUBJECT", *oidcAdminSubject),
 		RedirectURL:  envOrValue("CONSTELLATION_OIDC_REDIRECT_URL", *oidcRedirectURL),
 	}
-	oidcConfigured := oidcOptions.Issuer != "" || oidcOptions.ClientID != "" ||
-		oidcOptions.ClientSecret != "" || oidcOptions.AdminSubject != "" || oidcOptions.RedirectURL != ""
 
 	enabled := *allow
 	if value := os.Getenv("CONSTELLATION_ALLOW"); value != "" {
@@ -86,20 +81,10 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 
-	// Capabilities beyond the read-only inventory need something in front of them.
-	// A loopback listener is already behind whatever proxy published it, so the
-	// check is about reachability rather than about this process holding the
-	// identity itself.
-	if len(capabilities) > 0 && !oidcConfigured && !loopbackOnly(*listen) {
-		return fmt.Errorf("refusing to enable %s on %s without authentication",
-			strings.Join(sortedKeys(capabilities), ", "), *listen)
-	}
-
 	options := server.Options{
 		Listen:       *listen,
 		Interval:     *interval,
 		OIDC:         oidcOptions,
-		RequireAuth:  *requireAuth,
 		AllowData:    capabilities["data"],
 		AllowFiles:   capabilities["files"],
 		AllowUpdates: capabilities["updates"],
@@ -140,27 +125,6 @@ func parseCapabilities(value string) (map[string]bool, error) {
 	return capabilities, nil
 }
 
-func sortedKeys(set map[string]bool) []string {
-	keys := make([]string, 0, len(set))
-	for key := range set {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func loopbackOnly(listen string) bool {
-	host, _, err := net.SplitHostPort(listen)
-	if err != nil {
-		return false
-	}
-	if host == "localhost" {
-		return true
-	}
-	address := net.ParseIP(host)
-	return address != nil && address.IsLoopback()
-}
-
 func dump(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -181,8 +145,6 @@ Usage:
 Serve flags:
   -listen      address to listen on (default 127.0.0.1:8787)
   -interval    inventory refresh interval (default 5m)
-  -require-auth
-               refuse to start unless an identity provider is configured
   -oidc-issuer OpenID Connect issuer, or CONSTELLATION_OIDC_ISSUER
   -oidc-client-id
                OpenID Connect client id, or CONSTELLATION_OIDC_CLIENT_ID

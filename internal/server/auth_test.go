@@ -263,11 +263,11 @@ func TestOIDCCallbackGuardsRunBeforeCreatingASession(t *testing.T) {
 	}
 }
 
-func TestRequiredAuthenticationFailsClosed(t *testing.T) {
-	server := newTestServer(Options{RequireAuth: true})
+func TestServingWithoutAProviderIsRefused(t *testing.T) {
+	server := newTestServer(Options{})
 	err := server.Run(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "authentication is required") {
-		t.Fatalf("server started without required authentication: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "must be configured") {
+		t.Fatalf("server started with no identity provider: %v", err)
 	}
 }
 

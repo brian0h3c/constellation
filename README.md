@@ -80,13 +80,15 @@ cd constellation
 make build
 ```
 
-Run it:
+Run it, with your provider settings in the environment:
 
 ```sh
-sudo ./constellation serve --listen 127.0.0.1:8787
+sudo -E ./constellation serve --listen 127.0.0.1:8787
 ```
 
-Then open http://127.0.0.1:8787.
+Then open http://127.0.0.1:8787 and sign in. See
+[Authentication](#authentication) for the settings it needs; it will not start
+without them.
 
 To print the inventory as JSON instead:
 
@@ -113,11 +115,10 @@ location / {
 
 ## Authentication
 
-Constellation binds to localhost by default and has no authentication, on the
-assumption that you will reach it over an SSH tunnel or configure authentication
-before publishing it.
+Constellation binds to localhost by default, and always requires an OpenID
+Connect provider. It will not start without one.
 
-For OpenID Connect, register an exact callback URL ending in `/auth/callback`
+Register an exact callback URL ending in `/auth/callback`
 and request `openid email`. Configure the immutable `sub` belonging to the one
 administrator who may enter; email is used only as the audit label.
 
@@ -131,15 +132,15 @@ constellation serve
 ```
 
 Keep the client secret in a root-owned `0600` environment file inside a `0700`
-directory when running under systemd. Use `--require-auth` on any published
-deployment so a missing file or setting prevents startup. Sessions last 12 hours and are invalidated whenever the process
-restarts. Signing out ends only the Constellation session; it does not sign the
-person out of the identity provider or other applications.
+directory when running under systemd. Sessions last 12 hours and are invalidated
+whenever the process restarts. Signing out ends only the Constellation session;
+it does not sign the person out of the identity provider or other applications.
 
-There is no password login. A shared password is a poor fit for a service that
-can read any file and change installed software: everyone holds the same one, it
-is rarely rotated, and the audit log cannot say who used it. Either reach
-Constellation over a tunnel, or put a real identity provider in front of it.
+There is no unauthenticated mode and no password login. The server refuses to
+start without a provider, including on loopback, because a tunnel is a network
+too and this service can read any file and change installed software. A shared
+password is a poor fit for that: everyone holds the same one, it is rarely
+rotated, and the audit log cannot say who used it.
 
 The audit log names only a subject verified through the provider. A proxy header
 is never trusted for identity, since anyone able to reach the port could set it.
