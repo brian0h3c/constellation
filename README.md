@@ -145,6 +145,15 @@ rotated, and the audit log cannot say who used it.
 The audit log names only a subject verified through the provider. A proxy header
 is never trusted for identity, since anyone able to reach the port could set it.
 
+If your provider supports back-channel logout, register
+`https://your.server/auth/backchannel-logout`. It accepts a signed
+`logout_token` over POST and ends the one session that token names. The endpoint
+is deliberately unauthenticated, because it is called server to server with no
+browser and no cookie, so the token's signature, issuer, audience, type, event,
+absent nonce, age and single use are what make it trustworthy. Treat it as a
+prompt to end a session early rather than as a guarantee: delivery is one
+attempt, and a notice that is missed is not resent.
+
 ## Why it needs root
 
 Reading pool configuration, systemd state and MySQL metadata requires

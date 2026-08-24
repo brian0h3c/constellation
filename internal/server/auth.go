@@ -40,6 +40,7 @@ type OIDCOptions struct {
 type principal struct {
 	Subject string `json:"sub"`
 	Email   string `json:"email"`
+	SID     string `json:"sid,omitempty"`
 	Expires int64  `json:"exp"`
 }
 
@@ -63,6 +64,10 @@ type oidcAuth struct {
 	config   *oauth2.Config
 	verifier *oidc.IDTokenVerifier
 	pending  map[string]int64
+	// Sessions are signed cookies with a per-process key, so a revocation that is
+	// lost on restart costs nothing: every session it could block is already dead.
+	revoked map[string]time.Time
+	usedJTI map[string]time.Time
 }
 
 func newOIDCAuth(options OIDCOptions) *oidcAuth {
@@ -73,6 +78,7 @@ func newOIDCAuth(options OIDCOptions) *oidcAuth {
 	return &oidcAuth{
 		options: options, key: key, client: &http.Client{Timeout: 10 * time.Second},
 		exchanges: make(chan struct{}, 4), pending: map[string]int64{},
+		revoked: map[string]time.Time{}, usedJTI: map[string]time.Time{},
 	}
 }
 
@@ -111,13 +117,15 @@ func (a *oidcAuth) validate() error {
 func (a *oidcAuth) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" || r.URL.Path == "/auth/login" ||
-			r.URL.Path == "/auth/callback" || r.URL.Path == "/auth/signed-out" {
+			r.URL.Path == "/auth/callback" || r.URL.Path == "/auth/signed-out" ||
+			r.URL.Path == "/auth/backchannel-logout" {
 			next.ServeHTTP(w, r)
 			return
 		}
 
 		identity, err := a.session(r)
-		if err == nil && subtle.ConstantTimeCompare([]byte(identity.Subject), []byte(a.options.AdminSubject)) == 1 {
+		if err == nil && !a.isRevoked(identity) &&
+			subtle.ConstantTimeCompare([]byte(identity.Subject), []byte(a.options.AdminSubject)) == 1 {
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalContextKey{}, identity)))
 			return
 		}
@@ -230,6 +238,7 @@ func (a *oidcAuth) handleCallback(w http.ResponseWriter, r *http.Request) {
 		Subject       string `json:"sub"`
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
+		SID           string `json:"sid"`
 	}
 	if err := idToken.Claims(&claims); err != nil || claims.Subject == "" || claims.Email == "" || !claims.EmailVerified {
 		writeError(w, http.StatusUnauthorized, errors.New("identity token did not contain a verified email"))
@@ -240,7 +249,7 @@ func (a *oidcAuth) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	identity := principal{Subject: claims.Subject, Email: claims.Email, Expires: time.Now().Add(sessionLifetime).Unix()}
+	identity := principal{Subject: claims.Subject, Email: claims.Email, SID: claims.SID, Expires: time.Now().Add(sessionLifetime).Unix()}
 	a.setCookie(w, sessionCookieName, a.sign(identity), sessionLifetime, a.sessionCookiePath())
 	http.Redirect(w, r, a.externalPath(""), http.StatusSeeOther)
 }

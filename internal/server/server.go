@@ -125,6 +125,7 @@ func (s *Server) Run(ctx context.Context) error {
 	mux.HandleFunc("/auth/callback", s.auth.handleCallback)
 	mux.HandleFunc("/auth/logout", s.handleLogout)
 	mux.HandleFunc("/auth/signed-out", s.auth.handleSignedOut)
+	mux.HandleFunc("/auth/backchannel-logout", s.auth.handleBackchannelLogout)
 	mux.Handle("/", http.FileServer(http.FS(ui)))
 
 	server := &http.Server{
